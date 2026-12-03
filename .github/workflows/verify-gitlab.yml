@@ -1,0 +1,53 @@
+# Install this single file as .github/workflows/verify-gitlab.yml in a GitHub
+# CI-only repository. Contest source remains in the public GitLab repository.
+name: Verify GitLab native platforms
+on:
+  workflow_dispatch:
+    inputs:
+      source_sha:
+        description: Full 40-character GitLab commit to validate
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  native:
+    name: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-14]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Checkout exact public GitLab source
+        env:
+          SOURCE_SHA: ${{ inputs.source_sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "Expected a full commit SHA"; exit 2; }
+          git init source
+          git -C source remote add origin https://gitlab.eduxiji.net/T2026107369913401/project3328627-427116.git
+          git -C source fetch --depth=1 origin "$SOURCE_SHA"
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = "$SOURCE_SHA"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - name: Native quality, full test262 and verified release
+        working-directory: source
+        run: python scripts/verify-platform.py --fetch-test262
+      - name: Preserve platform evidence and native package
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: hhjs-${{ matrix.os }}-${{ inputs.source_sha }}
+          retention-days: 90
+          if-no-files-found: error
+          path: |
+            source/target/platform-validation/
+            source/target/dist/
