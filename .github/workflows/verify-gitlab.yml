@@ -37,6 +37,7 @@ jobs:
           python-version: '3.12'
       - uses: dtolnay/rust-toolchain@stable
         with:
+          toolchain: 1.100.0
           components: rustfmt, clippy, rust-docs
       - name: Native quality, full test262 and verified release
         working-directory: source
