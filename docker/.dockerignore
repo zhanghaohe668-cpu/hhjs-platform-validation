@@ -1,4 +1,4 @@
-# Only public build inputs enter the image context. No .git, credentials, corpus,
+# Only public build inputs and licenses enter the context. No .git, credentials, corpus,
 # local recordings, target output or unpublished document edits are transferred.
 **
 !Dockerfile
@@ -7,6 +7,18 @@
 !Cargo.lock
 !rust-toolchain.toml
 !crates/
-!crates/**
+!crates/**/
+!crates/**/*.rs
+!crates/**/Cargo.toml
 !examples/
-!examples/**
+!examples/*.js
+!LICENSE
+!LICENSE-DOCS
+!THIRD_PARTY_NOTICES.md
+!licenses/
+!licenses/**
+!docs/
+!docs/licensing.md
+!docs/unicode-data.md
+!scripts/
+!scripts/release_licenses.py

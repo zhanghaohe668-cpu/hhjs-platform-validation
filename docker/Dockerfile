@@ -17,6 +17,22 @@ FROM toolchain AS executable
 COPY Cargo.toml Cargo.lock rust-toolchain.toml ./
 COPY crates/ ./crates/
 COPY examples/ ./examples/
+COPY LICENSE LICENSE-DOCS THIRD_PARTY_NOTICES.md ./
+COPY licenses/ ./licenses/
+COPY docs/licensing.md docs/unicode-data.md ./docs/
+COPY scripts/release_licenses.py ./scripts/
+RUN python3 - <<'PY'
+from pathlib import Path
+from scripts.release_licenses import source_notices, toolchain_notices
+
+notices = source_notices(Path('.'))
+notices.update(toolchain_notices())
+for name, content in notices.items():
+    destination = Path(name)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    destination.write_bytes(content)
+print(f'Verified and installed {len(notices)} license files')
+PY
 RUN cargo build --release --locked \
     && ./target/release/hhjs run examples/runtime-demo.js \
     && ./target/release/hhjs agent-demo examples/agent-sandbox-demo.js
