@@ -35,9 +35,9 @@ jobs:
           mkdir evidence
           git -C source rev-parse HEAD HEAD^{tree} > evidence/source.txt
           cp ci/docker/Dockerfile evidence/Dockerfile
-          cp ci/docker/.dockerignore evidence/.dockerignore
+          cp ci/docker/.dockerignore evidence/dockerignore.txt
           cp ci/.github/workflows/verify-docker.yml evidence/workflow.yml
-          sha256sum evidence/Dockerfile evidence/.dockerignore evidence/workflow.yml > evidence/config.sha256
+          sha256sum evidence/Dockerfile evidence/dockerignore.txt evidence/workflow.yml > evidence/config.sha256
           docker version > evidence/docker-version.txt
           docker info > evidence/docker-info.txt
       - name: Build toolchain and executable images
@@ -61,11 +61,14 @@ jobs:
         run: |
           set -euo pipefail
           # Network is used only to fetch the pinned corpus and locked Rust crates.
+          status=0
           docker run --name hhjs-full --cpus 2 --memory 6g --pids-limit 512 \
+            --user "$(id -u):$(id -g)" -e CARGO_HOME=/workspace/target/cargo-home \
             --cap-drop ALL --security-opt no-new-privileges \
             -v "$PWD/source:/workspace" hhjs-toolchain \
-            python3 scripts/verify-platform.py --fetch-test262 --threads 2 2>&1 | tee evidence/full-verification.txt
+            python3 scripts/verify-platform.py --fetch-test262 --threads 2 2>&1 | tee evidence/full-verification.txt || status=$?
           docker inspect hhjs-full > evidence/container.json
+          test "$status" -eq 0
           test -z "$(git -C source status --porcelain)"
       - name: Record checksums
         if: always()
