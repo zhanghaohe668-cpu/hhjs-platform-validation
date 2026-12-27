@@ -1,0 +1,12 @@
+# Only public build inputs enter the image context. No .git, credentials, corpus,
+# local recordings, target output or unpublished document edits are transferred.
+**
+!Dockerfile
+!.dockerignore
+!Cargo.toml
+!Cargo.lock
+!rust-toolchain.toml
+!crates/
+!crates/**
+!examples/
+!examples/**

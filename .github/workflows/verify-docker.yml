@@ -1,0 +1,84 @@
+# Install as .github/workflows/verify-docker.yml in the existing CI-only repository.
+# Put the matching Dockerfile and .dockerignore in docker/ there as well.
+name: Verify GitLab Docker reproduction
+on:
+  workflow_dispatch:
+    inputs:
+      source_sha:
+        description: Full 40-character public GitLab source commit
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  docker:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: ci
+          persist-credentials: false
+      - name: Fetch exact public source
+        env:
+          SOURCE_SHA: ${{ inputs.source_sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]] || exit 2
+          git init source
+          git -C source remote add origin https://gitlab.eduxiji.net/T2026107369913401/project3328627-427116.git
+          git -C source -c core.autocrlf=false fetch --depth=1 origin "$SOURCE_SHA"
+          git -C source -c core.autocrlf=false checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = "$SOURCE_SHA"
+          test -z "$(git -C source status --porcelain)"
+          mkdir evidence
+          git -C source rev-parse HEAD HEAD^{tree} > evidence/source.txt
+          cp ci/docker/Dockerfile evidence/Dockerfile
+          cp ci/docker/.dockerignore evidence/.dockerignore
+          cp ci/.github/workflows/verify-docker.yml evidence/workflow.yml
+          sha256sum evidence/Dockerfile evidence/.dockerignore evidence/workflow.yml > evidence/config.sha256
+          docker version > evidence/docker-version.txt
+          docker info > evidence/docker-info.txt
+      - name: Build toolchain and executable images
+        shell: bash
+        run: |
+          set -euo pipefail
+          # A Dockerfile-specific ignore file applies to the separate source context.
+          cp ci/docker/.dockerignore ci/docker/Dockerfile.dockerignore
+          docker build --progress=plain --target toolchain -t hhjs-toolchain -f ci/docker/Dockerfile source 2>&1 | tee evidence/build-toolchain.txt
+          docker build --progress=plain -t hhjs-reproduction -f ci/docker/Dockerfile source 2>&1 | tee evidence/build-executable.txt
+          docker image inspect hhjs-toolchain hhjs-reproduction > evidence/images.json
+          docker run --rm hhjs-toolchain sh -c 'cat /etc/os-release; rustc -Vv; cargo -V; python3 -V; dpkg-query -W' > evidence/toolchain.txt
+      - name: Execute image offline
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 128 --memory 512m hhjs-reproduction 2>&1 | tee evidence/image-runtime.txt
+          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 128 --memory 512m hhjs-reproduction agent-demo /workspace/examples/agent-sandbox-demo.js 2>&1 | tee evidence/image-agent.txt
+      - name: Full verification inside Docker
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Network is used only to fetch the pinned corpus and locked Rust crates.
+          docker run --name hhjs-full --cpus 2 --memory 6g --pids-limit 512 \
+            --cap-drop ALL --security-opt no-new-privileges \
+            -v "$PWD/source:/workspace" hhjs-toolchain \
+            python3 scripts/verify-platform.py --fetch-test262 --threads 2 2>&1 | tee evidence/full-verification.txt
+          docker inspect hhjs-full > evidence/container.json
+          test -z "$(git -C source status --porcelain)"
+      - name: Record checksums
+        if: always()
+        shell: bash
+        run: |
+          test ! -d evidence || find evidence -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 -r sha256sum > evidence/SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: hhjs-docker-${{ inputs.source_sha }}
+          retention-days: 90
+          if-no-files-found: error
+          path: |
+            evidence/
+            source/target/platform-validation/
+            source/target/dist/
